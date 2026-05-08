@@ -336,24 +336,54 @@ st.markdown("""
 # ─────────────────────────────────────────────
 # LIVE STOCK DATA via yfinance
 # ─────────────────────────────────────────────
-@st.cache_data(ttl=300)  # refresh every 5 minutes
+@st.cache_data(ttl=60)  # refresh every 60 sec
 def fetch_nbis():
+
     if not _yf_available:
         return None, None, None
+
     try:
         ticker = yf.Ticker("NBIS")
-        info = ticker.info
-        price = info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose")
-        prev  = info.get("previousClose") or price
-        mkt   = info.get("marketCap")
-        hist  = ticker.history(period="ytd")
+
+        # LIVE intraday data (reliable)
+        intraday = ticker.history(
+            period="1d",
+            interval="1m",
+            prepost=True
+        )
+
+        if intraday.empty:
+            return None, None, None
+
+        # Current live price
+        price = float(
+            intraday["Close"].dropna().iloc[-1]
+        )
+
+        # Fast metadata
+        fast = ticker.fast_info
+
+        prev_close = fast.get("previous_close")
+        market_cap = fast.get("market_cap")
+
+        # YTD performance
+        hist = ticker.history(period="ytd")
+
         if not hist.empty:
-            ytd_start = hist["Close"].iloc[0]
-            ytd_pct   = ((price - ytd_start) / ytd_start * 100) if ytd_start else None
+            ytd_start = float(hist["Close"].iloc[0])
+
+            ytd_pct = (
+                (price - ytd_start)
+                / ytd_start
+            ) * 100
+
         else:
             ytd_pct = None
-        return price, mkt, ytd_pct
-    except Exception:
+
+        return price, market_cap, ytd_pct
+
+    except Exception as e:
+        print("Yahoo Finance Error:", e)
         return None, None, None
 
 live_price, live_mktcap, live_ytd = fetch_nbis()
